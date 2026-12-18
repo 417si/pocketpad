@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PocketPad">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>PocketPad</title>
+<!--PP_DIRECT-->
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{position:fixed;inset:0;overflow:hidden;background:#000;color:#eee;font-family:-apple-system,"Hiragino Sans",sans-serif;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;background:none}
+#stage{position:absolute;inset:0;transition:transform .3s cubic-bezier(.2,.8,.2,1);will-change:transform}
+#stage.kb{transform:translateY(-100%)}
+.pane{position:absolute;left:0;right:0;height:100%}
+#pad{top:0}
+#kbPane{top:100%;background:#0a0a0b}
+.surface{position:absolute;inset:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 6px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 6px);
+  border-radius:24px;background:linear-gradient(165deg,#2b2b2f,#18181b 70%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07),inset 0 1px 0 rgba(255,255,255,.1);
+  display:flex;align-items:center;justify-content:center}
+.surface.drag{box-shadow:inset 0 0 0 2px #0a84ff}
+.hint{color:rgba(255,255,255,.18);font-size:13px;text-align:center;line-height:1.8;pointer-events:none}
+.dot{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(255,255,255,.09);
+  box-shadow:0 0 0 1px rgba(255,255,255,.14);pointer-events:none;display:none}
+#kbArea{position:absolute;inset:calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 4px) calc(env(safe-area-inset-bottom) + 2px) calc(env(safe-area-inset-left) + 4px)}
+.key{position:absolute;padding:2px}
+.key i{position:absolute;inset:2px;border-radius:6px;background:#1d1d20;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.08),0 1px 0 #000;
+  font-style:normal;color:#f2f2f2;overflow:hidden}
+.key.down i{background:#4a4a50}
+.key .m{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:17px}
+.key .s{position:absolute;left:6px;top:3px;font-size:10px;color:#c8c8c8}
+.key .k{position:absolute;right:5px;bottom:3px;font-size:9px;color:#8d8d93}
+.key.lbl .m{font-size:11px;top:auto;bottom:5px;transform:none;text-align:left;padding:0 7px}
+.key.lbl.r .m{text-align:right}
+.key.lbl.c .m{text-align:center}
+.key.lbl .s{font-size:12px}
+.key.f i{background:#161618}
+.key.f .m{font-size:13px;top:42%}
+.key.f .s{left:auto;right:5px;top:auto;bottom:2px;font-size:8px;color:#77777c}
+.key.ret i{clip-path:polygon(0 0,100% 0,100% 100%,25% 100%,25% 50%,0 50%)}
+.key.ret .m{top:25%;font-size:11px}
+.key.on i{box-shadow:inset 0 0 0 1.5px #0a84ff}
+.key.lock i{background:#0a84ff}
+.key.led i::after{content:"";position:absolute;left:7px;top:7px;width:5px;height:5px;border-radius:3px;background:#3a3a3a}
+.key.led.lit i::after{background:#34c759;box-shadow:0 0 6px #34c759}
+.key.gear .m{font-size:18px}
+.ui{touch-action:auto}
+#pill{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:50%;transform:translateX(-50%);z-index:5;font-size:11px;
+  padding:5px 12px;border-radius:99px;background:rgba(255,255,255,.07);color:#9a9aa0;white-space:nowrap;transition:opacity .2s}
+#pill.warn{color:#ffcc00}
+body.kbmode #pill{opacity:0;pointer-events:none}
+#toast{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%) scale(.96);z-index:9;padding:10px 18px;border-radius:14px;
+  background:rgba(40,40,44,.92);font-size:15px;opacity:0;transition:opacity .18s,transform .18s;pointer-events:none}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#portrait{position:fixed;inset:0;z-index:20;background:#000;display:none;align-items:center;justify-content:center;text-align:center;font-size:16px;line-height:1.9;color:#aaa}
+@media (orientation:portrait){#portrait{display:flex}}
+.sheet{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;
+  padding:calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 20px) calc(env(safe-area-inset-left) + 20px)}
+.sheet[hidden]{display:none}
+.sheet header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.sheet header b{font-size:18px}
+.sheet header span{flex:1;color:#8e8e93;font-size:12px}
+.btn{background:#2c2c30;border-radius:10px;padding:10px 16px;font-size:15px;min-height:44px}
+.btn.pri{background:#0a84ff;color:#fff;font-weight:600}
+.btn.red{color:#ff453a}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.cols h3{font-size:12px;color:#8e8e93;font-weight:500;margin:6px 0 8px}
+.row{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px}
+.row span{flex:1}
+.row output{width:44px;text-align:right;color:#8e8e93;font-size:12px}
+.row input[type=range]{width:46%;accent-color:#0a84ff}
+.row input[type=checkbox]{width:22px;height:22px;accent-color:#0a84ff}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.help{font-size:12px;color:#aeaeb2;line-height:1.75;list-style:none}
+.help b{color:#eee;font-weight:500}
+#pair{display:flex;align-items:center;justify-content:center;gap:5vw}
+#pair[hidden]{display:none}
+.pl{max-width:44%}
+.pl h2{font-size:22px;margin-bottom:10px}
+.pl p{font-size:13px;color:#aeaeb2;line-height:1.7}
+.digits{display:flex;gap:8px;margin:18px 0 10px}
+.digits div{width:40px;height:52px;border-radius:10px;background:#1c1c1f;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:600}
+.digits div:nth-child(4){margin-left:10px}
+.digits.bad{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+#pairMsg{min-height:20px;font-size:13px;color:#ffcc00}
+.pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px}
+.pad button{height:min(13vh,56px);border-radius:12px;background:#2a2a2e;font-size:24px}
+.pad button:active{background:#4a4a50}
+#hl{position:fixed;left:-200px;top:0;opacity:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="pad" class="pane">
+    <div class="surface" id="surface"><div class="hint">トラックパッド<br>4本指スワイプでキーボード</div></div>
+  </div>
+  <div id="kbPane" class="pane"><div id="kbArea"></div></div>
+</div>
+<div id="dots"></div>
+
+<button id="pill" class="ui">○ 接続を準備中…</button>
+<div id="toast"></div>
+<div id="portrait">iPhoneを横向きにしてください<br><small>ホーム画面に追加すると全画面で使えます</small></div>
+<label id="hl" class="ui"><input type="checkbox" switch></label>
+
+<div id="pair" class="sheet ui" hidden>
+  <div class="pl">
+    <h2>Macとペアリング</h2>
+    <p>Macのメニューバーの PocketPad から「iPhoneをペアリング…」を選び、表示された6桁のコードを入力してください。<br>Wi‑Fiが別でも、モバイル回線でもつながります。</p>
+    <div class="digits" id="digits"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    <div id="pairMsg"></div>
+  </div>
+  <div class="pad" id="numpad"></div>
+</div>
+
+<div id="settings" class="sheet ui" hidden>
+  <header><b>PocketPad</b><span id="connInfo"></span><button class="btn pri" id="closeS">完了</button></header>
+  <div class="cols">
+    <section>
+      <h3>トラックパッド</h3>
+      <label class="row"><span>軌跡の速さ</span><input type="range" id="s_speed" min="0.5" max="4" step="0.05"><output></output></label>
+      <label class="row"><span>加速</span><input type="range" id="s_accel" min="0" max="2.5" step="0.05"><output></output></label>
+      <label class="row"><span>スクロールの速さ</span><input type="range" id="s_scroll" min="0.3" max="3" step="0.05"><output></output></label>
+      <label class="row"><span>ナチュラルなスクロール</span><input type="checkbox" id="s_natural"></label>
+      <label class="row"><span>ドラッグロック(タップで離す)</span><input type="checkbox" id="s_dragLock"></label>
+      <label class="row"><span>ドロップまでの猶予 (ms)</span><input type="range" id="s_grace" min="0" max="800" step="10"><output></output></label>
+      <h3>キーボード・その他</h3>
+      <label class="row"><span>F1〜F12を標準のファンクションキーとして使用</span><input type="checkbox" id="s_stdF"></label>
+      <label class="row"><span>触覚フィードバック (iOS 18以降)</span><input type="checkbox" id="s_haptic"></label>
+      <label class="row"><span>キー入力でも触覚</span><input type="checkbox" id="s_keyHaptic"></label>
+      <div class="btns">
+        <button class="btn" id="btnMode">キーボードに切り替え</button>
+        <button class="btn" id="btnRel">押しっぱなしを解除</button>
+        <button class="btn red" id="btnUnpair">ペアリング解除</button>
+      </div>
+    </section>
+    <section>
+      <h3>ジェスチャー (Macのトラックパッドと同じ)</h3>
+      <ul class="help">
+        <li><b>1本指</b> ポインタ移動 / <b>タップ</b> クリック</li>
+        <li><b>タップ→もう一度触れて動かす</b> ドラッグ&ドロップ</li>
+        <li><b>2回タップ</b> ダブルクリック</li>
+        <li><b>2本指タップ</b> 副ボタンのクリック(右クリック)</li>
+        <li><b>2本指スクロール</b> 慣性つきスクロール</li>
+        <li><b>3本指 上</b> Mission Control / <b>下</b> アプリケーションウインドウ</li>
+        <li><b>3本指 左右</b> 操作スペースの切り替え</li>
+        <li><b>4本指スワイプ</b> トラックパッド ⇄ キーボード</li>
+        <li><b>修飾キー</b> 押しながら / 1回タップで次の1打 / 2回タップで固定</li>
+        <li><b>Touch ID の位置のキー</b> この設定画面</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script>
+{
+// ================= 設定 =================
+const $ = s => document.querySelector(s);
+const ls = {get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const S = Object.assign({speed:1.8,accel:1.0,scroll:1.0,natural:true,dragLock:false,grace:220,stdF:false,haptic:true,keyHaptic:true}, ls.get('pp_settings',{}));
+const saveS = () => ls.set('pp_settings', S);
+const DIRECT = !!window.PP_DIRECT;            // Macから直接配信されている (同じWi‑Fi)
+let cred = ls.get('pp_cred', null);           // {id, secret, topic, name}
+
+// ================= SHA-256 / HMAC (http でも動くよう自前実装) =================
+const SK=new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function sha256(msg){
+  const l=msg.length, bl=((l+9+63)>>6)<<6, b=new Uint8Array(bl); b.set(msg); b[l]=0x80;
+  const dv=new DataView(b.buffer); dv.setUint32(bl-4,(l*8)>>>0); dv.setUint32(bl-8,Math.floor(l/0x20000000));
+  const H=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+  const W=new Uint32Array(64), r=(x,n)=>(x>>>n)|(x<<(32-n));
+  for(let o=0;o<bl;o+=64){
+    for(let i=0;i<16;i++) W[i]=dv.getUint32(o+i*4);
+    for(let i=16;i<64;i++){const a=W[i-15],c=W[i-2];W[i]=(W[i-16]+(r(a,7)^r(a,18)^(a>>>3))+W[i-7]+(r(c,17)^r(c,19)^(c>>>10)))|0}
+    let a=H[0],bb=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+    for(let i=0;i<64;i++){
+      const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+SK[i]+W[i])|0;
+      const t2=((r(a,2)^r(a,13)^r(a,22))+((a&bb)^(a&c)^(bb&c)))|0;
+      h=g;g=f;f=e;e=(d+t1)|0;d=c;c=bb;bb=a;a=(t1+t2)|0;
+    }
+    H[0]+=a;H[1]+=bb;H[2]+=c;H[3]+=d;H[4]+=e;H[5]+=f;H[6]+=g;H[7]+=h;
+  }
+  const out=new Uint8Array(32), ov=new DataView(out.buffer); H.forEach((v,i)=>ov.setUint32(i*4,v)); return out;
+}
+function hmac(key,msg){
+  if(key.length>64) key=sha256(key);
+  const k=new Uint8Array(64); k.set(key);
+  const ip=new Uint8Array(64+msg.length), op=new Uint8Array(96);
+  for(let i=0;i<64;i++){ip[i]=k[i]^0x36;op[i]=k[i]^0x5c}
+  ip.set(msg,64); op.set(sha256(ip),64); return sha256(op);
+}
+const utf8 = s => new TextEncoder().encode(s);
+const hex = u => Array.from(u,x=>x.toString(16).padStart(2,'0')).join('');
+const pairTopic = code => 'pocketpad-p-' + hex(sha256(utf8('pocketpad-pair-v1:'+code))).slice(0,24);
+window.__pp = {sha256, hmac, hex, utf8, pairTopic};  // 検証用
+
+// ================= 接続 =================
+let ws=null, authed=false, macName='', axOK=true, retry=0, pendingCode=null, connecting=false, lastPong=0, wantConn=false;
+function setPill(text, warn){ const p=$('#pill'); p.textContent=text; p.classList.toggle('warn',!!warn); $('#connInfo').textContent=text; }
+
+// ntfy.sh に置かれた、Macの現在の接続先を読む
+async function ntfyLatest(topic, since){
+  const r = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=${since}`, {cache:'no-store'});
+  const txt = await r.text(); let last=null;
+  for (const line of txt.split('\n')){ if(!line.trim()) continue; try{ const m=JSON.parse(line); if(m.event==='message') last=m }catch{} }
+  if (!last) return null;
+  try { return JSON.parse(last.message) } catch { return null }
+}
+function directURL(){ return `ws://${location.hostname}:${(+location.port||80)+1}/` }
+
+async function connect(){
+  if (connecting || (ws && ws.readyState<2)) return;
+  if (!DIRECT && !cred && !pendingCode) { showPair(); return; }
+  connecting = true;
+  let url = null;
+  try {
+    if (DIRECT) url = directURL();
+    else if (pendingCode) { const i = await ntfyLatest(pairTopic(pendingCode), '15m'); url = i && i.wss;
+      if (!url) { pairFail('コードが見つかりません。Macに表示されているコードを確認してください'); connecting=false; return; } }
+    else { const i = await ntfyLatest(cred.topic, 'all'); url = i && i.wss; }
+  } catch(e) {}
+  if (!url){ connecting=false; setPill('○ Macを探しています…', true); scheduleRetry(); return; }
+  setPill('○ 接続中…');
+  try { ws = new WebSocket(url) } catch(e){ connecting=false; scheduleRetry(); return; }
+  const sock = ws;
+  sock.onopen = () => { connecting=false; };
+  sock.onmessage = ev => { let m; try{m=JSON.parse(ev.data)}catch{return} onMsg(m, sock); };
+  sock.onclose = () => { connecting=false; if (ws===sock){ ws=null; authed=false; setPill('○ 再接続中…', true); if (pendingCode) pairFail('Macにつながりませんでした。もう一度お試しください'); else scheduleRetry(); } };
+  sock.onerror = () => {};
+}
+function scheduleRetry(){ clearTimeout(scheduleRetry.t); scheduleRetry.t = setTimeout(connect, Math.min(4000, 400 + 400*(retry++))); }
+function onMsg(m, sock){
+  if (m.t==='hi'){
+    if (pendingCode) sock.send(JSON.stringify({t:'pair', code:pendingCode, name:'iPhone'}));
+    else if (cred) sock.send(JSON.stringify({t:'auth', id:cred.id, h:hex(hmac(utf8(cred.secret), utf8(m.n)))}));
+    else if (DIRECT) showPair();
+  } else if (m.t==='paired'){
+    cred = {id:m.id, secret:m.secret, topic:m.topic, name:m.name}; ls.set('pp_cred', cred);
+    pendingCode = null; hidePair(); toast('ペアリングしました'); haptic(true);
+  } else if (m.t==='pairfail'){
+    pendingCode = null; sock.close();
+    pairFail(m.reason==='wrong' ? 'コードが違います' : m.reason==='locked' ? '5回間違えたため無効になりました。Macで新しいコードを出してください' : 'コードの期限が切れています。Macで新しいコードを出してください');
+  } else if (m.t==='ok'){
+    authed=true; retry=0; macName=m.name||'Mac'; axOK=m.ax!==false; lastPong=Date.now();
+    setPill(axOK ? `● ${macName}` : '⚠︎ Macでアクセシビリティを許可してください', !axOK);
+    sendMods(true);
+  } else if (m.t==='denied'){
+    cred=null; ls.set('pp_cred', null); sock.close(); showPair(); pairFail('Mac側でペアリングが解除されています。もう一度ペアリングしてください');
+  } else if (m.t==='caps'){
+    const el = keyEls.get('caps'); if (el) el.classList.toggle('lit', !!m.on);
+  } else if (m.t==='pong'){ lastPong=Date.now(); }
+}
+setInterval(()=>{ if (ws && ws.readyState===1){ if (authed && Date.now()-lastPong>12000){ ws.close(); return; } raw({t:'ping'}); } }, 4000);
+document.addEventListener('visibilitychange', ()=>{
+  if (document.hidden){ send({t:'rel'}); resetAll(); }
+  else if (!ws) { retry=0; connect(); }
+});
+
+let mvx=0, mvy=0, mvRaf=false;
+function raw(o){ if (ws && ws.readyState===1) ws.send(JSON.stringify(o)); }
+function flushMove(){ if (!mvx && !mvy) return; const x=mvx, y=mvy; mvx=mvy=0; if (authed) raw({t:'m', x:Math.round(x*1000)/1000, y:Math.round(y*1000)/1000}); }
+function send(o){ flushMove(); if (authed) raw(o); }
+function queueMove(x,y){
+  mvx+=x; mvy+=y;
+  if (ws && ws.bufferedAmount < 1024) flushMove();
+  else if (!mvRaf){ mvRaf=true; requestAnimationFrame(()=>{ mvRaf=false; flushMove(); }); }
+}
+
+// ================= ペアリング画面 =================
+let digits = '';
+function showPair(){ $('#pair').hidden=false; digits=''; drawDigits(); }
+function hidePair(){ $('#pair').hidden=true; $('#pairMsg').textContent=''; }
+function drawDigits(){ [...$('#digits').children].forEach((d,i)=>d.textContent=digits[i]||''); }
+function pairFail(msg){ $('#pairMsg').textContent=msg; digits=''; drawDigits(); const d=$('#digits'); d.classList.remove('bad'); void d.offsetWidth; d.classList.add('bad'); }
+$('#numpad').innerHTML = ['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k=>k?`<button data-k="${k}">${k}</button>`:'<span></span>').join('');
+$('#numpad').addEventListener('click', e=>{
+  const k = e.target.dataset && e.target.dataset.k; if (!k || pendingCode) return;
+  if (k==='⌫') digits = digits.slice(0,-1); else if (digits.length<6) digits += k;
+  drawDigits(); $('#pairMsg').textContent='';
+  if (digits.length===6){
+    pendingCode = digits; $('#pairMsg').textContent='Macを探しています…';
+    if (ws){ const s=ws; ws=null; s.close(); }
+    connecting=false; connect();
+  }
+});
+
+// ================= 共通 UI =================
+const hl = $('#hl');
+function haptic(force){ if (!S.haptic && !force) return; try{ hl.click() }catch{} }
+function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'), 900); }
+let mode='pad', ignoreAll=false;
+function setMode(m){
+  if (m===mode) return;
+  resetAll(); mode=m;
+  $('#stage').classList.toggle('kb', m==='kb'); document.body.classList.toggle('kbmode', m==='kb');
+  $('#btnMode').textContent = m==='kb' ? 'トラックパッドに切り替え' : 'キーボードに切り替え';
+  toast(m==='kb' ? 'キーボード' : 'トラックパッド'); haptic();
+  if (m==='kb') layoutKB();
+}
+function toggleMode(){ ignoreAll=true; setMode(mode==='pad'?'kb':'pad'); }
+
+// ================= トラックパッド =================
+const P = { pts:new Map(), mode:'idle', max:0, t0:0, moved:0, primary:null, lastC:null, scrolling:false,
+  samples:[], g:{x:0,y:0,fired:false,t:0}, lastTap:{t:0,x:0,y:0,n:0}, dragging:false, dragTimer:0, lastMoveT:0, vS:0 };
+let mcState = null;
+const dotsEl = $('#dots'); const dots=[]; for(let i=0;i<5;i++){ const d=document.createElement('div'); d.className='dot'; dotsEl.appendChild(d); dots.push(d); }
+function drawDots(){ let i=0; if (mode==='pad') for (const p of P.pts.values()){ if(i>=5)break; const d=dots[i++]; d.style.display='block'; d.style.transform=`translate(${p.x}px,${p.y}px)`; } for(;i<5;i++) dots[i].style.display='none'; }
+function centroid(){ let x=0,y=0,n=0; for (const p of P.pts.values()){x+=p.x;y+=p.y;n++} return n?{x:x/n,y:y/n}:{x:0,y:0}; }
+function pointerGain(v){ return S.speed * (0.7 + S.accel * 1.3 * Math.pow(Math.min(v,3.5), 1.25)); }
+function setDragUI(on){ $('#surface').classList.toggle('drag', on); }
+function endDrag(){ clearTimeout(P.dragTimer); P.dragTimer=0; if (P.dragging){ send({t:'b', d:0}); P.dragging=false; } setDragUI(false); }
+function endScroll(momentum, now){
+  if (!P.scrolling) return; P.scrolling=false;
+  let vx=0, vy=0;
+  if (momentum && P.samples.length){
+    const last=P.samples[P.samples.length-1];
+    if (now-last.t < 45){ const s=P.samples.filter(q=>now-q.t<=70); const span=Math.max(16, now-s[0].t);
+      for (const q of s){ vx+=q.x; vy+=q.y } vx/=span; vy/=span; }
+  }
+  send({t:'s', x:0, y:0, p:3, vx, vy}); P.samples=[];
+}
+function afterClick(){ mcState=null; releaseOneShots(); }
+function gesture3(d){
+  if (d==='up'){ if (mcState==='expose'){ send({t:'g',d:'down'}); mcState=null } else { send({t:'g',d:'up'}); mcState = mcState==='mc'?null:'mc' } }
+  else if (d==='down'){ if (mcState==='mc'){ send({t:'g',d:'up'}); mcState=null } else { send({t:'g',d:'down'}); mcState = mcState==='expose'?null:'expose' } }
+  else send({t:'g', d});
+  haptic();
+}
+const pad = {
+  touchstart(e){
+    const now=e.timeStamp;
+    for (const t of e.changedTouches) P.pts.set(t.identifier,{x:t.clientX,y:t.clientY});
+    const n=P.pts.size;
+    P.lastC=centroid();
+    if (P.mode==='idle'){
+      P.t0=now; P.moved=0; P.max=n; P.vS=0; P.lastMoveT=now;
+      const t=e.changedTouches[0]; P.primary=t.identifier;
+      send({t:'touch'});
+      if (P.dragging){ clearTimeout(P.dragTimer); P.dragTimer=0; P.mode = S.dragLock ? 'lockTouch' : 'drag'; }
+      else if (now-P.lastTap.t<300 && Math.hypot(t.clientX-P.lastTap.x, t.clientY-P.lastTap.y)<70) P.mode='pendingDrag';
+      else P.mode='point';
+    }
+    P.max=Math.max(P.max,n);
+    if (P.mode==='drag' || P.mode==='lockTouch' || P.mode==='rest'){ drawDots(); return; }
+    if (n===2 && (P.mode==='point'||P.mode==='pendingDrag')){ P.mode='scroll'; P.scrolling=false; P.samples=[]; }
+    else if (n===3 && P.mode!=='three'){ endScroll(false, now); P.mode='three'; P.g={x:0,y:0,fired:false,t:now}; }
+    else if (n>=4 && P.mode!=='four'){ endScroll(false, now); P.mode='four'; P.g={x:0,y:0,fired:false,t:now}; }
+    drawDots();
+  },
+  touchmove(e){
+    const now=e.timeStamp; let pdx=0, pdy=0;
+    for (const t of e.changedTouches){ const p=P.pts.get(t.identifier); if(!p) continue;
+      if (t.identifier===P.primary){ pdx=t.clientX-p.x; pdy=t.clientY-p.y; }
+      p.x=t.clientX; p.y=t.clientY; }
+    const c=centroid(), cdx=c.x-P.lastC.x, cdy=c.y-P.lastC.y; P.lastC=c;
+    const dt=Math.max(1, now-P.lastMoveT); P.lastMoveT=now;
+    switch (P.mode){
+      case 'point': case 'pendingDrag': case 'drag': case 'lockTouch': {
+        const d=Math.hypot(pdx,pdy); if (!d) break;
+        P.moved+=d;
+        if (P.mode==='pendingDrag' && P.moved>5){ send({t:'b', d:1}); P.dragging=true; P.mode='drag'; setDragUI(true); haptic(); }
+        if (P.mode==='lockTouch' && P.moved>5) P.mode='drag';
+        P.vS = P.vS*0.55 + (d/dt)*0.45;
+        const g=pointerGain(P.vS); queueMove(pdx*g, pdy*g);
+        break; }
+      case 'scroll': {
+        const d=Math.hypot(cdx,cdy); P.moved+=d; if (!d) break;
+        let first=false;
+        if (!P.scrolling){ if (P.moved<4 || P.pts.size<2) break; P.scrolling=true; first=true; }
+        const k = S.scroll * (1 + 0.45*Math.min(d/dt, 4)) * (S.natural?1:-1);
+        const sx=cdx*k, sy=cdy*k;
+        send({t:'s', x:sx, y:sy, p:first?1:2});
+        P.samples.push({t:now,x:sx,y:sy}); while (P.samples.length && now-P.samples[0].t>100) P.samples.shift();
+        break; }
+      case 'three': case 'four': {
+        P.g.x+=cdx; P.g.y+=cdy; if (P.g.fired) break;
+        const ax=Math.abs(P.g.x), ay=Math.abs(P.g.y), th = P.mode==='three' ? 26 : 40;
+        if (Math.max(ax,ay)>th && now-P.g.t>45){
+          P.g.fired=true;
+          if (P.mode==='four'){ toggleMode(); return; }
+          gesture3(ay>ax ? (P.g.y<0?'up':'down') : (P.g.x<0?'left':'right'));
+        }
+        break; }
+    }
+    drawDots();
+  },
+  touchend(e){
+    const now=e.timeStamp, cancel=e.type==='touchcancel';
+    const last=e.changedTouches[0];
+    for (const t of e.changedTouches) P.pts.delete(t.identifier);
+    if (cancel) P.moved=999;
+    const n=P.pts.size;
+    if (n>0){
+      P.lastC=centroid();
+      if (P.mode==='scroll' && n===1 && P.scrolling){ endScroll(true, now); P.mode='rest'; }
+      drawDots(); return;
+    }
+    const dur=now-P.t0;
+    switch (P.mode){
+      case 'point':
+        if (P.max===1 && P.moved<9 && dur<230){
+          const nn = (now-P.lastTap.t<400 && Math.hypot(last.clientX-P.lastTap.x, last.clientY-P.lastTap.y)<40) ? P.lastTap.n+1 : 1;
+          send({t:'c', b:'l', n:Math.min(nn,3)}); P.lastTap={t:now,x:last.clientX,y:last.clientY,n:nn}; haptic(); afterClick();
+        } else P.lastTap.t=0;
+        break;
+      case 'pendingDrag':
+        if (P.moved<9 && dur<260){ const nn=P.lastTap.n+1; send({t:'c', b:'l', n:Math.min(nn,3)}); P.lastTap={t:now,x:last.clientX,y:last.clientY,n:nn}; haptic(); afterClick(); }
+        else P.lastTap.t=0;
+        break;
+      case 'drag':
+        P.lastTap.t=0;
+        if (!S.dragLock){ clearTimeout(P.dragTimer); P.dragTimer=setTimeout(endDrag, cancel?0:S.grace); }
+        break;
+      case 'lockTouch': P.lastTap.t=0; endDrag(); break;
+      case 'scroll':
+        P.lastTap.t=0;
+        if (P.scrolling) endScroll(true, now);
+        else if (P.max===2 && dur<300 && P.moved<14){ send({t:'c', b:'r', n:1}); haptic(); afterClick(); }
+        break;
+      default: P.lastTap.t=0;
+    }
+    P.mode='idle'; P.primary=null; drawDots();
+  }
+};
+pad.touchcancel = pad.touchend;
+
+// ================= JIS キーボード (MacBook Air 2019) =================
+const FROW=0.62, KB_W=14.5, KB_H=FROW+5, keys=[], keyEls=new Map();
+function K(o){ keys.push(o); return o; }
+function row(y, items){ let x=0; for (const it of items){ const w=it.w||1; if (!it.skip) K(Object.assign({x,y,w,h:1}, it)); x+=w; } }
+function letters(str, codes, kana){ return [...str].map((ch,i)=>({code:codes[i], l:ch, k:kana[i]})); }
+// ファンクション列: [表示, F番号のキーコード, メディア動作]
+const FK=[['☼',122,3],['☀',120,2],['▦',99,'mc'],['⊞',118,'lp'],['⌨−',96,22],['⌨+',97,21],['◀◀',98,18],['▶❙❙',100,16],['▶▶',101,17],['🔇',109,7],['🔉',103,1],['🔊',111,0]];
+K({code:53, l:'esc', x:0, y:0, w:1.25, h:FROW, cls:'lbl f'});
+FK.forEach((f,i)=>K({id:'F'+(i+1), code:f[1], media:f[2], fkey:true, l:f[0], s:'F'+(i+1), x:1.25+i, y:0, w:1, h:FROW, cls:'f'}));
+K({id:'gear', touchid:true, l:'⚙︎', x:13.25, y:0, w:1.25, h:FROW, cls:'f gear'});
+const y1=FROW;
+row(y1, [
+  {code:18,l:'1',s:'!',k:'ぬ'},{code:19,l:'2',s:'"',k:'ふ'},{code:20,l:'3',s:'#',k:'あ'},{code:21,l:'4',s:'$',k:'う'},{code:23,l:'5',s:'%',k:'え'},
+  {code:22,l:'6',s:'&',k:'お'},{code:26,l:'7',s:"'",k:'や'},{code:28,l:'8',s:'(',k:'ゆ'},{code:25,l:'9',s:')',k:'よ'},{code:29,l:'0',s:'',k:'わ'},
+  {code:27,l:'-',s:'=',k:'ほ'},{code:24,l:'^',s:'~',k:'へ'},{code:93,l:'¥',s:'|',k:'ー'},{code:51,l:'delete',w:1.5,cls:'lbl r',fnCode:117}]);
+row(y1+1, [{code:48,l:'tab',w:1.5,cls:'lbl'}, ...letters('QWERTYUIOP',[12,13,14,15,17,16,32,34,31,35],'たていすかんなにらせ'),
+  {code:33,l:'@',s:'`',k:'゛'},{code:30,l:'[',s:'{',k:'゜'}]);
+K({id:'ret', code:36, l:'return', x:13.5, y:y1+1, w:1, h:2, cls:'ret', shape:'ret'});
+row(y1+2, [{mod:'ctrl',l:'control',w:1.75,cls:'lbl'}, ...letters('ASDFGHJKL',[0,1,2,3,5,4,38,40,37],'ちとしはきくまのり'),
+  {code:41,l:';',s:'+',k:'れ'},{code:39,l:':',s:'*',k:'け'},{code:42,l:']',s:'}',k:'む'}]);
+row(y1+3, [{mod:'shift',l:'shift',w:2.25,cls:'lbl'}, ...letters('ZXCVBNM',[6,7,8,9,11,45,46],'つさそひこみも'),
+  {code:43,l:',',s:'<',k:'ね'},{code:47,l:'.',s:'>',k:'る'},{code:44,l:'/',s:'?',k:'め'},{code:94,l:'_',s:'',k:'ろ'},
+  {id:'rshift',mod:'shift',l:'shift',w:1.25,cls:'lbl r'}]);
+row(y1+4, [{id:'caps',caps:true,l:'caps',cls:'lbl led'},{mod:'opt',l:'option',s:'⌥',cls:'lbl'},{mod:'cmd',l:'command',s:'⌘',w:1.25,cls:'lbl'},
+  {code:102,l:'英数',cls:'lbl c'},{code:49,l:'',w:5.25},{code:104,l:'かな',cls:'lbl c'},{mod:'fn',l:'fn',cls:'lbl'},
+  {code:123,l:'◀',fnCode:115},{skip:true},{code:124,l:'▶',fnCode:119}]);
+K({code:126,l:'▲',x:12.5,y:y1+4,w:1,h:.5,fnCode:116});
+K({code:125,l:'▼',x:12.5,y:y1+4.5,w:1,h:.5,fnCode:121});
+keys.forEach((k,i)=>{ k.id = k.id || 'k'+i; });
+
+const kbArea=$('#kbArea');
+kbArea.innerHTML = keys.map(k=>`<div class="key ${k.cls||''}" id="${k.id}"><i>${k.s?`<span class="s">${k.s}</span>`:''}<span class="m">${k.l}</span>${k.k?`<span class="k">${k.k}</span>`:''}</i></div>`).join('');
+keys.forEach(k=>{ k.el=document.getElementById(k.id); keyEls.set(k.id,k.el); });
+let ux=1, uy=1, kbRect=null;
+function layoutKB(){
+  const w=kbArea.clientWidth, h=kbArea.clientHeight; if (!w||!h) return;
+  ux=w/KB_W; uy=h/KB_H;
+  for (const k of keys){ const s=k.el.style; s.left=k.x*ux+'px'; s.top=k.y*uy+'px'; s.width=k.w*ux+'px'; s.height=k.h*uy+'px'; }
+}
+addEventListener('resize', ()=>{ layoutKB(); kbRect=null; });
+function hitKey(cx, cy){
+  kbRect = kbArea.getBoundingClientRect();
+  const x=(cx-kbRect.left)/ux, y=(cy-kbRect.top)/uy;
+  let best=null, bd=1e9;
+  for (const k of keys){
+    let inside;
+    if (k.shape==='ret') inside = (x>=13.5 && x<14.5 && y>=y1+1 && y<y1+2) || (x>=13.75 && x<14.5 && y>=y1+2 && y<y1+3);
+    else inside = x>=k.x && x<k.x+k.w && y>=k.y && y<k.y+k.h;
+    if (inside) return k;
+    const dx=x-(k.x+k.w/2), dy=y-(k.y+k.h/2), dd=dx*dx+dy*dy; if (dd<bd){bd=dd;best=k}
+  }
+  return best;
+}
+
+// 修飾キー: 0 オフ / 1 押している / 2 次の1打だけ / 3 固定
+const modState={shift:0,ctrl:0,opt:0,cmd:0,fn:0}, modUsed={}, modLast={}, modTouch={};
+const MODBIT={shift:1,ctrl:2,opt:4,cmd:8,fn:0};
+let sentMods=-1;
+function sendMods(force){ let b=0; for (const m in modState) if (modState[m]) b|=MODBIT[m]; if (b!==sentMods || force){ sentMods=b; send({t:'mods', f:b}); } drawMods(); }
+function drawMods(){ for (const k of keys) if (k.mod){ const st=modState[k.mod]; k.el.classList.toggle('on', st===1||st===2); k.el.classList.toggle('lock', st===3); } }
+function markModsUsed(){ for (const m in modState) if (modState[m]===1) modUsed[m]=true; }
+function releaseOneShots(){ let ch=false; for (const m in modState) if (modState[m]===2){ modState[m]=0; ch=true } if (ch) sendMods(); }
+function modDown(m, rec){
+  const now=performance.now(); modTouch[m]=(modTouch[m]||0)+1;
+  if (modTouch[m]>1){ rec.extra=true; return; }
+  if (modState[m]===3){ modState[m]=0; rec.unlock=true; }
+  else if (modState[m]===2 && now-(modLast[m]||0)<380){ modState[m]=3; rec.unlock=true; }
+  else { modState[m]=1; modUsed[m]=false; }
+  sendMods();
+}
+function modUp(m, rec){
+  modTouch[m]=Math.max(0,(modTouch[m]||1)-1);
+  if (rec.extra || rec.unlock || modTouch[m]>0) return;
+  if (modState[m]===1){ if (modUsed[m]) modState[m]=0; else { modState[m]=2; modLast[m]=performance.now(); } }
+  sendMods();
+}
+function resolve(k){
+  const fn = modState.fn>0;
+  if (k.fkey){
+    if (fn ? !S.stdF : S.stdF) return {type:'key', code:k.code};
+    if (k.media==='mc') return {type:'g', d:'up'};
+    if (k.media==='lp') return {type:'g', d:'launchpad'};
+    return {type:'media', k:k.media};
+  }
+  if (k.touchid) return {type:'settings'};
+  if (k.caps) return {type:'caps'};
+  if (fn && k.fnCode) return {type:'key', code:k.fnCode};
+  return {type:'key', code:k.code};
+}
+const repeatable = a => (a.type==='key' && ![53,102,104].includes(a.code)) || (a.type==='media' && [0,1,2,3,21,22].includes(a.k));
+function doAction(a){
+  if (a.type==='key') send({t:'k', c:a.code, d:2});
+  else if (a.type==='media') send({t:'media', k:a.k});
+  else if (a.type==='g') { send({t:'g', d:a.d}); if (a.d==='up') mcState='mc'; }
+  else if (a.type==='settings') openSettings();
+  else if (a.type==='caps') send({t:'caps'});
+}
+const KT=new Map(); let fourBase=null;
+function press(el, on){ el.classList.toggle('down', on); }
+function startRepeat(rec){
+  rec.repeat=true; rec.act=resolve(rec.key);
+  if (rec.act.type==='key'){ send({t:'k', c:rec.act.code, d:1}); markModsUsed(); }
+  else if (rec.act.type==='media'){ doAction(rec.act); rec.iv=setInterval(()=>doAction(rec.act), 110); }
+}
+function stopRec(rec){ clearTimeout(rec.timer); clearInterval(rec.iv); if (rec.repeat && rec.act.type==='key') send({t:'k', c:rec.act.code, d:0}); }
+const kb = {
+  touchstart(e){
+    for (const t of e.changedTouches){
+      const k=hitKey(t.clientX, t.clientY); if (!k) continue;
+      const rec={key:k, x0:t.clientX, y0:t.clientY, x:t.clientX, y:t.clientY};
+      press(k.el, true);
+      if (k.mod) modDown(k.mod, rec);
+      else if (repeatable(resolve(k))) rec.timer=setTimeout(()=>startRepeat(rec), 400);
+      KT.set(t.identifier, rec);
+      if (S.keyHaptic) haptic();
+    }
+    if (KT.size>=4 && !fourBase){ fourBase=kbCentroid(); }
+  },
+  touchmove(e){
+    for (const t of e.changedTouches){
+      const rec=KT.get(t.identifier); if (!rec) continue;
+      rec.x=t.clientX; rec.y=t.clientY;
+      if (rec.cancelled || rec.repeat || rec.key.mod) continue;
+      const k2=hitKey(t.clientX, t.clientY);
+      if (k2 && k2!==rec.key && !k2.mod){ press(rec.key.el,false); clearTimeout(rec.timer); rec.key=k2; press(k2.el,true);
+        if (repeatable(resolve(k2))) rec.timer=setTimeout(()=>startRepeat(rec), 400); }
+    }
+    if (KT.size>=4){
+      if (!fourBase) fourBase=kbCentroid();
+      const c=kbCentroid();
+      if (Math.hypot(c.x-fourBase.x, c.y-fourBase.y)>45){ toggleMode(); }
+    }
+  },
+  touchend(e){
+    for (const t of e.changedTouches){
+      const rec=KT.get(t.identifier); KT.delete(t.identifier); if (!rec) continue;
+      press(rec.key.el, false);
+      if (rec.cancelled) continue;
+      if (rec.key.mod){ modUp(rec.key.mod, rec); continue; }
+      const wasRepeat=rec.repeat; stopRec(rec);
+      if (e.type==='touchcancel') continue;
+      if (!wasRepeat){ doAction(resolve(rec.key)); markModsUsed(); }
+      releaseOneShots();
+    }
+    if (KT.size<4) fourBase=null;
+  }
+};
+kb.touchcancel = kb.touchend;
+function kbCentroid(){ let x=0,y=0,n=0; for (const r of KT.values()){x+=r.x;y+=r.y;n++} return {x:x/n,y:y/n}; }
+
+// ================= 全体のリセット =================
+function resetAll(){
+  if (P.scrolling) endScroll(false, performance.now());
+  if (P.dragging || P.dragTimer) endDrag();
+  P.pts.clear(); P.mode='idle'; P.primary=null; P.lastTap.t=0; drawDots();
+  for (const rec of KT.values()){ stopRec(rec); press(rec.key.el,false); }
+  KT.clear(); fourBase=null;
+  for (const m in modState){ modState[m]=0; modTouch[m]=0; }
+  sendMods();
+}
+
+// ================= タッチの振り分け =================
+function onTouch(e){
+  if (e.target.closest && e.target.closest('.ui')) return;
+  e.preventDefault();
+  if (innerHeight > innerWidth) return;
+  if (ignoreAll){ if (e.touches.length===0){ ignoreAll=false; P.pts.clear(); P.mode='idle'; KT.clear(); fourBase=null; drawDots(); } return; }
+  if (e.type==='touchstart'){  // 取りこぼしたタッチの掃除
+    const live=new Set([...e.touches].map(t=>t.identifier));
+    for (const id of [...P.pts.keys()]) if (!live.has(id)) P.pts.delete(id);
+    for (const [id,rec] of [...KT]) if (!live.has(id)){ stopRec(rec); press(rec.key.el,false); if (rec.key.mod) modUp(rec.key.mod, rec); KT.delete(id); }
+    if (mode==='pad' && P.pts.size===0 && P.mode!=='idle' && P.mode!=='drag') P.mode='idle';
+  }
+  (mode==='pad' ? pad : kb)[e.type](e);
+}
+for (const ev of ['touchstart','touchmove','touchend','touchcancel']) document.addEventListener(ev, onTouch, {passive:false});
+for (const ev of ['gesturestart','gesturechange','dblclick']) document.addEventListener(ev, e=>e.preventDefault(), {passive:false});
+
+// ================= 設定画面 =================
+function openSettings(){ resetAll(); $('#settings').hidden=false; }
+$('#pill').addEventListener('click', openSettings);
+$('#closeS').addEventListener('click', ()=>{ $('#settings').hidden=true; });
+$('#btnMode').addEventListener('click', ()=>{ $('#settings').hidden=true; setMode(mode==='pad'?'kb':'pad'); });
+$('#btnRel').addEventListener('click', ()=>{ resetAll(); send({t:'rel'}); toast('解除しました'); });
+$('#btnUnpair').addEventListener('click', ()=>{ cred=null; ls.set('pp_cred',null); if (ws){ const s=ws; ws=null; s.close(); } authed=false; $('#settings').hidden=true; showPair(); });
+document.querySelectorAll('#settings input').forEach(inp=>{
+  const key=inp.id.slice(2), out=inp.parentElement.querySelector('output');
+  if (inp.type==='checkbox') inp.checked=!!S[key]; else inp.value=S[key];
+  const show=()=>{ if (out) out.textContent = key==='grace' ? S[key] : (+S[key]).toFixed(2); };
+  show();
+  inp.addEventListener('input', ()=>{ S[key] = inp.type==='checkbox' ? inp.checked : +inp.value; saveS(); show(); });
+});
+
+layoutKB();
+if (!DIRECT && !cred) showPair(); else connect();
+}
+</script>
+</body>
+</html>
