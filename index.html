@@ -95,7 +95,9 @@ body.kbmode #pill{opacity:0;pointer-events:none}
 .pad{display:grid;grid-template-columns:repeat(3,64px);gap:8px}
 .pad button{height:min(13vh,56px);border-radius:12px;background:#2a2a2e;font-size:24px}
 .pad button:active{background:#4a4a50}
-#hl{position:fixed;left:-200px;top:0;opacity:0}
+#pop{position:absolute;display:none;pointer-events:none;z-index:3;border-radius:10px;background:#55555c;color:#fff;font-size:28px;
+  align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.55)}
+#pop.show{display:flex}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -111,7 +113,6 @@ body.kbmode #pill{opacity:0;pointer-events:none}
 <button id="pill" class="ui">○ 接続を準備中…</button>
 <div id="toast"></div>
 <div id="portrait">iPhoneを横向きにしてください<br><small>ホーム画面に追加すると全画面で使えます</small></div>
-<label id="hl" class="ui"><input type="checkbox" switch></label>
 
 <div id="pair" class="sheet ui" hidden>
   <div class="pl">
@@ -138,9 +139,12 @@ body.kbmode #pill{opacity:0;pointer-events:none}
       <label class="row"><span>F1〜F12を標準のファンクションキーとして使用</span><input type="checkbox" id="s_stdF"></label>
       <label class="row"><span>触覚フィードバック (iOS 18以降)</span><input type="checkbox" id="s_haptic"></label>
       <label class="row"><span>キー入力でも触覚</span><input type="checkbox" id="s_keyHaptic"></label>
+      <label class="row"><span>押した瞬間に入力 (速く打てる)</span><input type="checkbox" id="s_instant"></label>
+      <label class="row"><span>キーのクリック音</span><input type="checkbox" id="s_keySound"></label>
       <div class="btns">
         <button class="btn" id="btnMode">キーボードに切り替え</button>
         <button class="btn" id="btnRel">押しっぱなしを解除</button>
+        <button class="btn" id="btnHaptic">振動をテスト</button>
         <button class="btn red" id="btnUnpair">ペアリング解除</button>
       </div>
     </section>
@@ -157,6 +161,7 @@ body.kbmode #pill{opacity:0;pointer-events:none}
         <li><b>4本指スワイプ</b> トラックパッド ⇄ キーボード</li>
         <li><b>修飾キー</b> 押しながら / 1回タップで次の1打 / 2回タップで固定</li>
         <li><b>Touch ID の位置のキー</b> この設定画面</li>
+        <li>振動はクリック・キー入力・切り替えで、指を離した瞬間に鳴ります</li>
       </ul>
     </section>
   </div>
@@ -167,7 +172,7 @@ body.kbmode #pill{opacity:0;pointer-events:none}
 // ================= 設定 =================
 const $ = s => document.querySelector(s);
 const ls = {get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-const S = Object.assign({speed:1.8,accel:1.0,scroll:1.0,natural:true,dragLock:false,grace:220,stdF:false,haptic:true,keyHaptic:true}, ls.get('pp_settings',{}));
+const S = Object.assign({speed:1.8,accel:1.0,scroll:1.0,natural:true,dragLock:false,grace:220,stdF:false,haptic:true,keyHaptic:true,instant:false,keySound:false}, ls.get('pp_settings',{}));
 const saveS = () => ls.set('pp_settings', S);
 const DIRECT = !!window.PP_DIRECT;            // Macから直接配信されている (同じWi‑Fi)
 let cred = ls.get('pp_cred', null);           // {id, secret, topic, name}
@@ -286,7 +291,7 @@ $('#numpad').innerHTML = ['1','2','3','4','5','6','7','8','9','','0','⌫'].map(
 $('#numpad').addEventListener('click', e=>{
   const k = e.target.dataset && e.target.dataset.k; if (!k || pendingCode) return;
   if (k==='⌫') digits = digits.slice(0,-1); else if (digits.length<6) digits += k;
-  drawDigits(); $('#pairMsg').textContent='';
+  drawDigits(); $('#pairMsg').textContent=''; hapticNow();
   if (digits.length===6){
     pendingCode = digits; $('#pairMsg').textContent='Macを探しています…';
     if (ws){ const s=ws; ws=null; s.close(); }
@@ -295,8 +300,31 @@ $('#numpad').addEventListener('click', e=>{
 });
 
 // ================= 共通 UI =================
-const hl = $('#hl');
-function haptic(force){ if (!S.haptic && !force) return; try{ hl.click() }catch{} }
+// iOS Safari は navigator.vibrate が無いので、iOS 18 以降の「スイッチ」の触覚を利用する。
+// 振動は指を離した瞬間(touchend)などユーザー操作の中でしか起きないため、ためておいてそこで鳴らす。
+let hapticPending=false;
+function hapticNow(){
+  try{
+    if (typeof navigator.vibrate==='function'){ navigator.vibrate(12); return; }
+    const l=document.createElement('label'); l.setAttribute('aria-hidden','true'); l.style.display='none';
+    const i=document.createElement('input'); i.type='checkbox'; i.setAttribute('switch','');
+    l.appendChild(i); document.head.appendChild(l); l.click(); l.remove();
+  }catch{}
+}
+function haptic(force){ if (S.haptic || force) hapticPending=true; }
+function flushHaptic(){ if (hapticPending){ hapticPending=false; hapticNow(); } }
+let actx=null;
+function clickSound(){
+  if (!S.keySound) return;
+  try{
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    if (actx.state==='suspended') actx.resume();
+    const t=actx.currentTime, o=actx.createOscillator(), g=actx.createGain();
+    o.type='square'; o.frequency.setValueAtTime(1700,t); o.frequency.exponentialRampToValueAtTime(500,t+0.02);
+    g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.03);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+0.04);
+  }catch{}
+}
 function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'), 900); }
 let mode='pad', ignoreAll=false;
 function setMode(m){
@@ -533,6 +561,22 @@ function doAction(a){
 }
 const KT=new Map(); let fourBase=null;
 function press(el, on){ el.classList.toggle('down', on); }
+const pop=document.createElement('div'); pop.id='pop'; kbArea.appendChild(pop); let popOwner=null;
+const popable = k => !k.mod && !k.fkey && !k.touchid && !k.caps && k.l && [...k.l].length<=2;
+function showPop(k, owner){
+  if (!popable(k)){ if (popOwner===owner) hidePop(owner); return; }
+  const w=k.w*ux*1.3, h=k.h*uy*1.05, left=Math.max(0, Math.min(kbArea.clientWidth-w, (k.x+k.w/2)*ux-w/2));
+  const top=Math.max(-6, k.y*uy - h*0.92);
+  Object.assign(pop.style,{left:left+'px',top:top+'px',width:w+'px',height:h+'px'});
+  pop.textContent=k.l; pop.classList.add('show'); popOwner=owner;
+}
+function hidePop(owner){ if (owner===undefined || owner===popOwner){ pop.classList.remove('show'); popOwner=null; } }
+// 指が隣のキーの内側まではっきり入ったときだけ切り替える (少しのズレでは変えない)
+function deepInside(k, cx, cy){
+  const x=(cx-kbRect.left)/ux, y=(cy-kbRect.top)/uy, m=0.18;
+  if (k.shape==='ret') return x>=13.5+m && x<14.5-m && y>=y1+1+m && y<y1+3-m;
+  return x>=k.x+m*k.w && x<k.x+k.w-m*k.w && y>=k.y+m*k.h && y<k.y+k.h-m*k.h;
+}
 function startRepeat(rec){
   rec.repeat=true; rec.act=resolve(rec.key);
   if (rec.act.type==='key'){ send({t:'k', c:rec.act.code, d:1}); markModsUsed(); }
@@ -544,11 +588,13 @@ const kb = {
     for (const t of e.changedTouches){
       const k=hitKey(t.clientX, t.clientY); if (!k) continue;
       const rec={key:k, x0:t.clientX, y0:t.clientY, x:t.clientX, y:t.clientY};
-      press(k.el, true);
+      press(k.el, true); showPop(k, t.identifier); clickSound();
       if (k.mod) modDown(k.mod, rec);
-      else if (repeatable(resolve(k))) rec.timer=setTimeout(()=>startRepeat(rec), 400);
+      else {
+        if (S.instant){ rec.done=true; doAction(resolve(k)); markModsUsed(); releaseOneShots(); }
+        if (repeatable(resolve(k))) rec.timer=setTimeout(()=>startRepeat(rec), 420);
+      }
       KT.set(t.identifier, rec);
-      if (S.keyHaptic) haptic();
     }
     if (KT.size>=4 && !fourBase){ fourBase=kbCentroid(); }
   },
@@ -556,10 +602,11 @@ const kb = {
     for (const t of e.changedTouches){
       const rec=KT.get(t.identifier); if (!rec) continue;
       rec.x=t.clientX; rec.y=t.clientY;
-      if (rec.cancelled || rec.repeat || rec.key.mod) continue;
+      if (rec.cancelled || rec.repeat || rec.done || rec.key.mod) continue;
       const k2=hitKey(t.clientX, t.clientY);
-      if (k2 && k2!==rec.key && !k2.mod){ press(rec.key.el,false); clearTimeout(rec.timer); rec.key=k2; press(k2.el,true);
-        if (repeatable(resolve(k2))) rec.timer=setTimeout(()=>startRepeat(rec), 400); }
+      if (k2 && k2!==rec.key && !k2.mod && deepInside(k2, t.clientX, t.clientY)){
+        press(rec.key.el,false); clearTimeout(rec.timer); rec.key=k2; press(k2.el,true); showPop(k2, t.identifier);
+        if (repeatable(resolve(k2))) rec.timer=setTimeout(()=>startRepeat(rec), 420); }
     }
     if (KT.size>=4){
       if (!fourBase) fourBase=kbCentroid();
@@ -570,12 +617,13 @@ const kb = {
   touchend(e){
     for (const t of e.changedTouches){
       const rec=KT.get(t.identifier); KT.delete(t.identifier); if (!rec) continue;
-      press(rec.key.el, false);
+      press(rec.key.el, false); hidePop(t.identifier);
       if (rec.cancelled) continue;
-      if (rec.key.mod){ modUp(rec.key.mod, rec); continue; }
+      if (rec.key.mod){ modUp(rec.key.mod, rec); if (S.keyHaptic) haptic(); continue; }
       const wasRepeat=rec.repeat; stopRec(rec);
       if (e.type==='touchcancel') continue;
-      if (!wasRepeat){ doAction(resolve(rec.key)); markModsUsed(); }
+      if (!wasRepeat && !rec.done){ doAction(resolve(rec.key)); markModsUsed(); }
+      if (S.keyHaptic) haptic();
       releaseOneShots();
     }
     if (KT.size<4) fourBase=null;
@@ -590,7 +638,7 @@ function resetAll(){
   if (P.dragging || P.dragTimer) endDrag();
   P.pts.clear(); P.mode='idle'; P.primary=null; P.lastTap.t=0; drawDots();
   for (const rec of KT.values()){ stopRec(rec); press(rec.key.el,false); }
-  KT.clear(); fourBase=null;
+  KT.clear(); fourBase=null; hidePop();
   for (const m in modState){ modState[m]=0; modTouch[m]=0; }
   sendMods();
 }
@@ -600,7 +648,8 @@ function onTouch(e){
   if (e.target.closest && e.target.closest('.ui')) return;
   e.preventDefault();
   if (innerHeight > innerWidth) return;
-  if (ignoreAll){ if (e.touches.length===0){ ignoreAll=false; P.pts.clear(); P.mode='idle'; KT.clear(); fourBase=null; drawDots(); } return; }
+  const lift = e.type==='touchend' || e.type==='touchcancel';
+  if (ignoreAll){ if (e.touches.length===0){ ignoreAll=false; P.pts.clear(); P.mode='idle'; KT.clear(); fourBase=null; drawDots(); } if (lift) flushHaptic(); return; }
   if (e.type==='touchstart'){  // 取りこぼしたタッチの掃除
     const live=new Set([...e.touches].map(t=>t.identifier));
     for (const id of [...P.pts.keys()]) if (!live.has(id)) P.pts.delete(id);
@@ -608,6 +657,7 @@ function onTouch(e){
     if (mode==='pad' && P.pts.size===0 && P.mode!=='idle' && P.mode!=='drag') P.mode='idle';
   }
   (mode==='pad' ? pad : kb)[e.type](e);
+  if (lift) flushHaptic();
 }
 for (const ev of ['touchstart','touchmove','touchend','touchcancel']) document.addEventListener(ev, onTouch, {passive:false});
 for (const ev of ['gesturestart','gesturechange','dblclick']) document.addEventListener(ev, e=>e.preventDefault(), {passive:false});
@@ -618,6 +668,7 @@ $('#pill').addEventListener('click', openSettings);
 $('#closeS').addEventListener('click', ()=>{ $('#settings').hidden=true; });
 $('#btnMode').addEventListener('click', ()=>{ $('#settings').hidden=true; setMode(mode==='pad'?'kb':'pad'); });
 $('#btnRel').addEventListener('click', ()=>{ resetAll(); send({t:'rel'}); toast('解除しました'); });
+$('#btnHaptic').addEventListener('click', ()=>{ hapticNow(); toast(typeof navigator.vibrate==='function' ? '振動しました' : '振動しない場合は iOS 18 以降か、設定→サウンドと触覚→システムの触覚 を確認'); });
 $('#btnUnpair').addEventListener('click', ()=>{ cred=null; ls.set('pp_cred',null); if (ws){ const s=ws; ws=null; s.close(); } authed=false; $('#settings').hidden=true; showPair(); });
 document.querySelectorAll('#settings input').forEach(inp=>{
   const key=inp.id.slice(2), out=inp.parentElement.querySelector('output');
